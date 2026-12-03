@@ -42,5 +42,8 @@ internal object ProfanityPolicy {
         ProfanityEntry(id = "ass-compound", match = "dumbass|jackass|smartass|badass|fatass|lardass|hardass|kickass|asshat|asswipe|asskisser"),
         ProfanityEntry(id = "douche", match = "douche|douchebag|douchey"),
         ProfanityEntry(id = "dammit", match = "dammit|goddammit"),
+        // Not swears, but filtered like them.
+        ProfanityEntry(id = "repost", match = "repost"),
+        ProfanityEntry(id = "bot", match = "bot"),
     )
 }

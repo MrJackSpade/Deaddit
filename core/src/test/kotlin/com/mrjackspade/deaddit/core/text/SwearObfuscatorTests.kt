@@ -39,7 +39,7 @@ class SwearObfuscatorTests {
             "fuck", "Fucking", "motherfucker", "un-fucking-believable", "shit", "bullshitting", "dipshit", "shitty", "cunt",
             "bitches", "son-of-a-bitch", "bastards", "asshole", "ass", "half-assed", "dumbass", "damn", "goddamnit", "dammit",
             "hell", "crap", "cock", "cocksucker", "dick", "dickhead", "pussy", "tits", "twat", "wanker", "bollocks", "piss",
-            "pissed", "prick", "douchebag", "bloody", "piece of shit",
+            "pissed", "prick", "douchebag", "bloody", "piece of shit", "repost", "Reposted", "bot", "bots",
         )
 
         for (swear in swears) {
@@ -53,7 +53,7 @@ class SwearObfuscatorTests {
             "class", "pass", "assessment", "analysis", "canal", "therapist", "scrap", "Scunthorpe", "hello", "shell", "heller",
             "cocktail", "peacock", "cocked", "Dickens", "document", "accumulate", "cumin", "Essex", "Christ", "Christy",
             "Yamashita", "Kinoshita", "Shakuntala", "shiitake", "pricked", "snatched", "world domination", "fingered", "thorny",
-            "swank",
+            "swank", "robot", "bottle", "both", "botany", "abbot", "post",
         )
 
         for (word in words) {
