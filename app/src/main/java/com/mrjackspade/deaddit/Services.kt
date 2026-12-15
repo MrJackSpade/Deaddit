@@ -159,18 +159,20 @@ class Services(context: Context, val testMode: Boolean) {
     /**
      * Logs back in with the stored session. Sessions saved without cookies can't load comments,
      * and expired ones aren't accepted anywhere: those are renewed through the login page, which
-     * completes itself since the browser still holds the Reddit login.
+     * completes itself since the browser still holds the Reddit login. The stored session goes only
+     * once there's an answer: a renewal that fails on the way throws, and can be tried again.
      */
     suspend fun restoreSession() {
         val stored = sessions.load() ?: return
 
         if (stored.sessionCookies == null || stored.isExpired) {
-            sessions.clear()
             if (testMode) {
+                sessions.clear()
                 Log.w("Deaddit", "Stored session is expired; test mode doesn't open the login page.")
                 return
             }
-            loginViaBrowser()?.let { api.setSession(it) }
+            val renewed = loginViaBrowser()
+            if (renewed != null) api.setSession(renewed) else sessions.clear()
         } else if (api.validateSession(stored)) {
             api.setSession(stored)
         } else {

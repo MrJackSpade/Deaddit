@@ -70,6 +70,9 @@ import com.mrjackspade.deaddit.ui.Spinner
 import com.mrjackspade.deaddit.ui.TopBar
 import com.mrjackspade.deaddit.ui.TopBarButton
 import com.mrjackspade.deaddit.ui.color
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
 /** The first page: the fixed feeds, the user's subscriptions and their multis. */
@@ -88,7 +91,15 @@ class LandingPage(private val services: Services) : Screen() {
      * one list of rows: the stored subscriptions, then the multis, then whatever is added.
      */
     private val entries = mutableStateListOf<Entry>()
-    private var loadingMultis by mutableStateOf(false)
+
+    /** Whether the session is being restored or the multis fetched. */
+    private var loading by mutableStateOf(false)
+
+    /** The latest try at restoring the session and fetching the multis; [loaded] once one succeeds. */
+    private var attempt: Job? = null
+    private var loaded = false
+    private var sessionRestored = false
+
     private var selected by mutableStateOf<Entry?>(null)
 
     private val fixed = listOf(
@@ -98,26 +109,46 @@ class LandingPage(private val services: Services) : Screen() {
         Entry("History", { Pages.openHistory(services) }, icon = Icons.Outlined.History),
     )
 
-    private var started = false
+    init {
+        // Stored on the device, so they're listed whether or not Reddit can be reached.
+        services.settings.landing.value.subscriptions.forEach { entries += entryFor(it) }
+    }
 
-    /** Restores the session, then lists the subscriptions and multis. Runs once, when first shown. */
-    private fun start() {
-        if (started) return
-        started = true
+    override fun onReturned() {
+        if (!loaded) load()
+    }
 
-        scope.launch {
-            // As the C# page: a failed session restore is shown, and nothing more is listed.
+    /**
+     * Restores the session, then lists the multis. A try still running is abandoned: nothing limits
+     * how long a request may hang, so this is also the way out of a stalled one. (Its thread is
+     * held until the request ends, which is why a late one may only touch [loading] while current.)
+     */
+    private fun load() {
+        attempt?.cancel()
+        loaded = false
+        loading = true
+
+        val current = scope.launch(start = CoroutineStart.LAZY) {
+            val self = coroutineContext.job
             try {
-                services.restoreSession()
+                if (!sessionRestored) {
+                    services.restoreSession()
+                    sessionRestored = true
+                }
+
+                val multis = if (services.reddit.isLoggedIn) services.reddit.multis() else emptyList()
+                entries.removeAll { it.isMulti }
+                multis.forEach { entries += entryFor(it) }
+
+                loaded = true
+                loading = false
             } catch (e: Throwable) {
+                if (attempt === self) loading = false
                 services.dialogs.error(e)
-                return@launch
             }
-
-            services.settings.landing.value.subscriptions.forEach { entries += entryFor(it) }
-
-            loadMultis()
         }
+        attempt = current
+        current.start()
     }
 
     private fun entryFor(subscription: SubRedditSubscription): Entry {
@@ -149,19 +180,6 @@ class LandingPage(private val services: Services) : Screen() {
             }
         }
         return entry
-    }
-
-    private suspend fun loadMultis() {
-        if (!services.reddit.isLoggedIn) return
-        loadingMultis = true
-        try {
-            entries.removeAll { it.isMulti }
-            services.reddit.multis().forEach { entries += entryFor(it) }
-        } catch (e: Throwable) {
-            services.dialogs.error(e)
-        } finally {
-            loadingMultis = false
-        }
     }
 
     private fun onAdd() = scope.launch {
@@ -208,7 +226,8 @@ class LandingPage(private val services: Services) : Screen() {
                 val session = services.loginViaBrowser() ?: return@launch
                 services.api.setSession(session)
                 services.reddit.refreshUser()
-                loadMultis()
+                sessionRestored = true
+                load()
             }
         } catch (e: Throwable) {
             services.dialogs.error(e)
@@ -219,7 +238,7 @@ class LandingPage(private val services: Services) : Screen() {
     override fun Content() {
         val styling = LocalStyling.current
 
-        LaunchedEffect(Unit) { start() }
+        LaunchedEffect(Unit) { if (attempt == null) load() }
 
         Column(Modifier.fillMaxSize().background(styling.secondaryColor.color)) {
             TopBar {
@@ -249,7 +268,7 @@ class LandingPage(private val services: Services) : Screen() {
                     item(key = "multis") { Group(multis) }
                 }
 
-                if (loadingMultis) item(key = "spinner") { Spinner() }
+                if (loading) item(key = "spinner") { Spinner() }
             }
         }
     }

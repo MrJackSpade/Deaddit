@@ -58,6 +58,15 @@ abstract class Screen {
     @Composable
     abstract fun Content()
 
+    /**
+     * Whether this page only asks something for the page under it (the login page), which is
+     * waiting on the answer: closing it isn't the user coming back to that page.
+     */
+    open val isPrompt: Boolean get() = false
+
+    /** Called when the user comes back to this page: picks its tab, closes a page over it, or reopens the app on it. */
+    open fun onReturned() {}
+
     /** Called when the page leaves the back stack. */
     open fun onClosed() {}
 
@@ -113,19 +122,24 @@ class Navigator(private val makeTab: (Tab) -> Screen, private val startTab: Tab)
     }
 
     fun pop() {
-        if (stack.size > 1) stack.removeAt(stack.size - 1).closeScreen()
+        if (stack.size > 1) remove(top)
     }
 
     /** Closes [screen] wherever it is in the stack; a tab's page stays. */
     fun remove(screen: Screen) {
-        if (!isTabRoot(screen) && stack.remove(screen)) screen.closeScreen()
+        if (isTabRoot(screen)) return
+        val wasTop = screen === top
+        if (!stack.remove(screen)) return
+        screen.closeScreen()
+        if (wasTop && !screen.isPrompt) top.onReturned()
     }
 
     /** Shows [tab]'s page, closing what was opened over the current one. */
     fun showTab(tab: Tab) {
-        while (stack.size > 1) pop()
+        while (stack.size > 1) stack.removeAt(stack.size - 1).closeScreen()
         stack[0] = root(tab)
         this.tab = tab
+        top.onReturned()
     }
 
     fun back() {

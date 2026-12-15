@@ -32,6 +32,8 @@ data class WebLogin(val accessToken: String, val expiration: String, val cookies
 class LoginPage private constructor(private val navigator: Navigator) : Screen() {
     private val result = CompletableDeferred<WebLogin?>()
 
+    override val isPrompt: Boolean get() = true
+
     @Composable
     override fun Content() {
         LoginScreen(

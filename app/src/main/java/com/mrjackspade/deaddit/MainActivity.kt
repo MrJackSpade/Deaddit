@@ -37,6 +37,9 @@ class MainActivity : ComponentActivity() {
         // The app opens on the subreddit list, as it always has.
         if (!services.hasNavigator) {
             services.navigator = Navigator({ tab -> Pages.tabRoot(services, tab) }, Tab.Subreddits)
+        } else {
+            // Opened again in a process that outlived its last activity.
+            services.navigator.top.onReturned()
         }
 
         setContent {
@@ -48,6 +51,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** Back from the background. */
+    override fun onRestart() {
+        super.onRestart()
+        (application as DeadditApp).services.navigator.top.onReturned()
     }
 
     override fun onDestroy() {
