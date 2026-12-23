@@ -291,12 +291,22 @@ class MarkdownRichTextConverterTest {
     // region Spoiler
 
     @Test
-    fun convert_Spoiler_ReturnsFormatCode16() {
-        val text = convert(">!spoiler text!<")[0].children[0]
+    fun convert_Spoiler_ReturnsSpoilerElement() {
+        val spoiler = convert(">!spoiler text!<")[0].children.single()
 
-        assertEquals("spoiler text", text.text)
-        assertNotNull(text.format)
-        assertEquals("Format code should be 16 (spoiler)", 16, text.format!![0][0])
+        assertEquals("spoilertext", spoiler.type)
+        assertEquals("spoiler text", spoiler.children.single().text)
+    }
+
+    @Test
+    fun convert_SpoilerBetweenText_KeepsTheTextAndItsFormatting() {
+        val children = convert("**It** ends, >!Cirno wins!<, *sadly*")[0].children
+
+        assertEquals(listOf("text", "spoilertext", "text"), children.map { it.type })
+        assertEquals("It ends, ", children[0].text)
+        assertEquals(listOf(listOf(1, 0, 2)), children[0].format)
+        assertEquals(", sadly", children[2].text)
+        assertEquals(listOf(listOf(2, 2, 5)), children[2].format)
     }
 
     // endregion
@@ -534,14 +544,12 @@ class MarkdownRichTextConverterTest {
     }
 
     @Test
-    fun convert_SpoilerNotTreatedAsBlockquote_ReturnsSpoilerFormat() {
+    fun convert_SpoilerNotTreatedAsBlockquote_ReturnsSpoiler() {
         val doc = convert(">!spoiler text!<")
 
         assertEquals(1, doc.size)
         assertEquals("par", doc[0].type)
-        val text = doc[0].children[0]
-        assertEquals("spoiler text", text.text)
-        assertEquals("Format code should be 16 (spoiler)", 16, text.format!![0][0])
+        assertEquals("spoilertext", doc[0].children.single().type)
     }
 
     @Test

@@ -58,4 +58,11 @@ class SerializersTest {
         assertEquals(" ", post("\" \""))
         assertEquals("red", post("\"red\""))
     }
+
+    @Test
+    fun aCommentsPostComesFromItsLinkIdOrTheInboxsContextLink() {
+        assertEquals("t3_abc12", comment(""""link_id": "t3_abc12"""").postFullname)
+        assertEquals("t3_1yrxtkp", comment(""""context": "/r/test/comments/1yrxtkp/reply_test/19ukdj18tgxz7/?context=3"""").postFullname)
+        assertEquals(null, comment(""""link_title": "A post"""").postFullname)
+    }
 }

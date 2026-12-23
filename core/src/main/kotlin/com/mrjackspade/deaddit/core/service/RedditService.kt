@@ -12,6 +12,7 @@ import com.mrjackspade.deaddit.core.markdown.MarkdownAnalyzer
 import com.mrjackspade.deaddit.core.markdown.MarkdownRichTextConverter
 import com.mrjackspade.deaddit.core.model.Comment
 import com.mrjackspade.deaddit.core.model.CommentText
+import com.mrjackspade.deaddit.core.model.Message
 import com.mrjackspade.deaddit.core.model.Multi
 import com.mrjackspade.deaddit.core.model.Post
 import com.mrjackspade.deaddit.core.model.RedditThing
@@ -272,22 +273,22 @@ class RedditService(
         api.removeSubredditFromMulti(multi.path.trimStart('/'), subreddit)
     }
 
-    /**
-     * Replies to a post or comment. Sent as richtext, except text with nested quotes, which
-     * Reddit's richtext endpoint mishandles: that goes as markdown.
-     */
-    suspend fun comment(parent: RedditThing, markdown: String): Comment? {
+    /** Replies to a post or comment, as richtext. */
+    suspend fun comment(parent: RedditThing, markdown: String): Comment {
         api.ensureAuthenticated()
-        val text = prepareOutgoingText(markdown)
-        ensureNotNestedQuotesWithImage(text)
-        return if (MarkdownAnalyzer.hasNestedBlockquote(text)) {
-            api.comment(parent.name, text, null)
-        } else {
-            api.comment(parent.name, text, MarkdownRichTextConverter.convert(text))
+        val post = when (parent) {
+            is Post -> parent.name
+            is Comment -> parent.postFullname ?: throw IllegalStateException("Reddit didn't say which post ${parent.name} is on, so it can't be replied to.")
+            is Message -> throw IllegalArgumentException("${parent.name} is a message, not a post or comment.")
         }
+        val subreddit = parent.subreddit ?: throw IllegalStateException("Reddit didn't say which subreddit ${parent.name} is in, so it can't be replied to.")
+        return api.comment(post, parent.name, subreddit, MarkdownRichTextConverter.convert(prepareOutgoingText(markdown)))
     }
 
-    /** Edits the user's own comment, sent the same way as [comment]. */
+    /**
+     * Edits the user's own comment. Sent as richtext, except text with nested quotes, which
+     * Reddit's richtext edit endpoint mishandles: that goes as markdown.
+     */
     suspend fun update(comment: Comment, markdown: String): Comment? {
         api.ensureAuthenticated()
         val text = prepareOutgoingText(markdown)

@@ -226,7 +226,13 @@ data class Comment(
     /** When this is www's translation, the comment as written, to switch back to. */
     @Transient val original: CommentText? = null,
     @Serializable(RawJsonSerializer::class) val replies: JsonElement? = null,
-) : RedditThing
+) : RedditThing {
+    /** The post it's on (t3_...). The inbox gives no link_id, only the link to the comment in context. */
+    val postFullname: String?
+        get() = linkId?.ifEmpty { null } ?: context?.let { POST_IN_CONTEXT.find(it) }?.let { "t3_${it.groupValues[1]}" }
+}
+
+private val POST_IN_CONTEXT = Regex("/comments/([a-z0-9]+)/")
 
 @Serializable
 data class Message(

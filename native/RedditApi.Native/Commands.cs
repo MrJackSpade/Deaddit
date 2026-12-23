@@ -73,10 +73,8 @@ namespace RedditApi.Native
                     return await client.GetMyMultisAsync();
 
                 // ----- Writes -----
-                case "CommentRichText":
-                    return await client.CommentAsync(Str(args, "parentFullname"), Model<RichTextDocument>(args, "richtext"));
-                case "CommentMarkdown":
-                    return await client.CommentAsync(Str(args, "parentFullname"), Str(args, "markdown"));
+                case "Comment":
+                    return await client.CommentAsync(Str(args, "linkFullname"), Str(args, "parentFullname"), Str(args, "subreddit"), Model<RichTextDocument>(args, "richtext"));
                 case "EditRichText":
                     return await client.EditAsync(Str(args, "fullname"), Model<RichTextDocument>(args, "richtext"));
                 case "EditMarkdown":

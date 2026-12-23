@@ -12,7 +12,7 @@ import kotlinx.serialization.json.put
  * The result is the JSON of Reddit.Api's `RichTextDocument`, which the native bridge's `CommentRichText` /
  * `EditRichText` commands deserialize:
  * `{"document":[{"e":"par","c":[{"e":"text","t":"hi","f":[[1,0,2]]}]}, {"e":"img","id":"key"}, ...]}`.
- * Element keys are `e` (type: par, text, img, link, blockquote, code, raw), `id`, `t`, `c` (children),
+ * Element keys are `e` (type: par, text, img, link, blockquote, code, raw, spoilertext), `id`, `t`, `c` (children),
  * `u` (url) and `f` (format runs `[code, start, length]`); keys whose value is null are omitted.
  */
 object MarkdownRichTextConverter {
@@ -23,6 +23,7 @@ object MarkdownRichTextConverter {
     private const val BLOCKQUOTE = "blockquote"
     private const val CODE = "code"
     private const val RAW = "raw"
+    private const val SPOILER = "spoilertext"
 
     /** Mirror of Reddit.Api's `RichTextElement`; built mutably like the C# and encoded once at the end. */
     private class Element(val type: String) {
@@ -264,7 +265,7 @@ object MarkdownRichTextConverter {
     /**
      * Extracts formatting markers from markdown text, returning the plain text
      * and populating the formats list with (formatCode, startIndex, length) tuples.
-     * Links are added directly to elements as separate richtext elements.
+     * Links and spoilers are added directly to elements as separate richtext elements.
      */
     private fun extractFormats(markdown: String, formats: MutableList<FormatRun>, elements: MutableList<Element>): String {
         val result = StringBuilder(markdown.length)
@@ -274,6 +275,14 @@ object MarkdownRichTextConverter {
             val start = result.length
             result.append(inner)
             formats.add(FormatRun(format, start, inner.length))
+        }
+
+        // Ends the text so far, for an element of its own to follow it
+        fun flushText() {
+            if (result.isEmpty()) return
+            elements.add(textElement(result.toString()).apply { if (formats.isNotEmpty()) format = formats.map { listOf(it.format, it.start, it.length) } })
+            formats.clear()
+            result.setLength(0)
         }
 
         while (i < markdown.length) {
@@ -291,7 +300,8 @@ object MarkdownRichTextConverter {
                 val end = markdown.indexOf("!<", i + 2)
 
                 if (end != -1) {
-                    appendRun(markdown.substring(i + 2, end), 16)
+                    flushText()
+                    elements.add(withChildren(SPOILER, mutableListOf(textElement(markdown.substring(i + 2, end)))))
                     i = end + 2
                     continue
                 }
@@ -399,19 +409,7 @@ object MarkdownRichTextConverter {
                     val closeParen = markdown.indexOf(')', closeBracket + 2)
 
                     if (closeParen != -1) {
-                        // Flush any accumulated plain text first
-                        if (result.isNotEmpty()) {
-                            val textEl = textElement(result.toString())
-
-                            if (formats.isNotEmpty()) {
-                                textEl.format = formats.map { listOf(it.format, it.start, it.length) }
-                                formats.clear()
-                            }
-
-                            elements.add(textEl)
-                            result.setLength(0)
-                        }
-
+                        flushText()
                         elements.add(Element(LINK).apply {
                             this.text = markdown.substring(i + 1, closeBracket)
                             url = markdown.substring(closeBracket + 2, closeParen)

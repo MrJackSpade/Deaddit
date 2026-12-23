@@ -193,11 +193,18 @@ class RedditApi(private val runner: CommandRunner) {
 
     // ----- Writes -----
 
-    /** [richtextJson] is a RichTextDocument (see MarkdownRichTextConverter); null sends [markdown] as markdown instead. */
-    suspend fun comment(parentFullname: String, markdown: String, richtextJson: JsonObject?): Comment? =
-        (if (richtextJson != null) call("CommentRichText") { put("parentFullname", parentFullname); put("richtext", richtextJson) }
-        else call("CommentMarkdown") { put("parentFullname", parentFullname); put("markdown", markdown) }).toCommentOrNull()
+    /**
+     * Comments on the post [linkFullname], replying to [parentFullname] (the post itself or a comment on it).
+     * [richtextJson] is a RichTextDocument (see MarkdownRichTextConverter).
+     */
+    suspend fun comment(linkFullname: String, parentFullname: String, subreddit: String, richtextJson: JsonObject): Comment =
+        RedditJson.decodeFromJsonElement(
+            call("Comment") {
+                put("linkFullname", linkFullname); put("parentFullname", parentFullname); put("subreddit", subreddit); put("richtext", richtextJson)
+            }.jsonObject["data"]!!,
+        )
 
+    /** [richtextJson] is a RichTextDocument; null sends [markdown] as markdown instead. */
     suspend fun edit(fullname: String, markdown: String, richtextJson: JsonObject?): Comment? =
         (if (richtextJson != null) call("EditRichText") { put("fullname", fullname); put("richtext", richtextJson) }
         else call("EditMarkdown") { put("fullname", fullname); put("markdown", markdown) }).toCommentOrNull()
