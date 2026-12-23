@@ -191,30 +191,91 @@ class MarkdownRichTextConverterTest {
 
     // region Bare URLs
 
-    @Test
-    fun convert_BareUrlWithUnderscores_StaysLiteral() {
-        val markdown = "see https://en.wikipedia.org/wiki/Wireless_Application_Protocol for more"
-        val text = convert(markdown)[0].children[0]
+    // The expected results are what Reddit's own markdown made of the same text (2026-12-23).
 
-        assertEquals(markdown, text.text)
-        assertNull(text.format)
+    /** A paragraph's parts, links as [text](url) and formats as {codes}. */
+    private fun parts(markdown: String): List<String> = convert(markdown).single().children.map { part ->
+        val formats = part.format?.joinToString("") { (code, start, length) -> "{$code:${part.text!!.substring(start, start + length)}}" } ?: ""
+        (if (part.type == "link") "[${part.text}](${part.url})" else part.text) + formats
+    }
+
+    private val wiki = "https://en.wikipedia.org/wiki"
+
+    @Test
+    fun convert_BareUrl_IsALinkWithItsUnderscores() {
+        val url = "$wiki/Wireless_Application_Protocol"
+        assertEquals(listOf("see ", "[$url]($url)", " for more"), parts("see $url for more"))
+        assertEquals(listOf("[www.example.com/a_b_c](http://www.example.com/a_b_c)", " now"), parts("www.example.com/a_b_c now"))
+        assertEquals(listOf("[$url]($url)", " angled"), parts("<$url> angled"))
     }
 
     @Test
-    fun convert_BareUrlWithMarkers_StaysLiteral() {
-        val markdown = "https://e.com/_a_/*b*/~~c~~/^d www.e.com/_x_ ftp://e.com/__y__"
-        val text = convert(markdown)[0].children[0]
+    fun convert_BareUrl_EndsBeforePunctuationAndUnopenedParentheses() {
+        val planet = "$wiki/Mercury_(planet)"
+        val link = "[$planet]($planet)"
+        assertEquals(listOf(link, "?"), parts("$planet?"))
+        assertEquals(listOf("(", link, "), then"), parts("($planet), then"))
+        assertEquals(listOf("\"", link, "\" x"), parts("\"$planet\" x"))
+    }
 
-        assertEquals(markdown, text.text)
-        assertNull(text.format)
+    @Test
+    fun convert_EscapesInUrls_AreTheCharactersTheyStandFor() {
+        val planet = "$wiki/Mercury_(planet)"
+        assertEquals(listOf("[$planet]($planet)", " bare"), parts("""$wiki/Mercury\_\(planet\) bare"""))
+        assertEquals(listOf("[merc]($planet)", " x"), parts("""[merc]($wiki/Mercury_\(planet\)) x"""))
+    }
+
+    @Test
+    fun convert_LinkToAUrlWithParentheses_KeepsThem() {
+        assertEquals(listOf("[merc]($wiki/Mercury_(planet))", " is hot"), parts("[merc]($wiki/Mercury_(planet)) is hot"))
+    }
+
+    @Test
+    fun convert_LinksInsideFormatting_AreFormattedLinks() {
+        val url = "$wiki/Foo_bar"
+        assertEquals(listOf("bold {1:bold}", "[$url]($url){1:$url}", " end{1:end}"), parts("**bold $url end**"))
+        assertEquals(listOf("[wap]($url){1:wap}", " x"), parts("**[wap]($url)** x"))
+        assertEquals(listOf("[$url]($url){32:$url}", " x"), parts("^^^$url x"))
+        assertEquals("link", convert(">!$url!<").single().children.single().children.single().type)
+    }
+
+    @Test
+    fun convertForEdit_EscapesParenthesesInUrlsOnly() {
+        val link = MarkdownRichTextConverter.convertForEdit("$wiki/Mercury_(planet)")["document"]!!.jsonArray.single().children.single()
+        assertEquals("$wiki/Mercury_(planet)", link.text)
+        assertEquals("""$wiki/Mercury_\(planet\)""", link.url)
+    }
+
+    @Test
+    fun convert_UrlInCode_StaysText() {
+        assertEquals(listOf("$wiki/Foo_bar{64:$wiki/Foo_bar}"), parts("`$wiki/Foo_bar`"))
     }
 
     @Test
     fun convert_FormattingAfterBareUrl_StillApplies() {
-        val text = convert("https://e.com/a_b_c *after*")[0].children[0]
+        assertEquals(listOf("[https://e.com/a_b_c](https://e.com/a_b_c)", " after{2:after}"), parts("https://e.com/a_b_c *after*"))
+    }
 
-        assertEquals("https://e.com/a_b_c after", text.text)
-        assertEquals(listOf(listOf(2, 20, 5)), text.format)
+    // endregion
+
+    // region Stacked superscripts
+
+    @Test
+    fun convert_StackedCarets_AreOneSuperscript() {
+        assertEquals(listOf("sarcasm /s{32:/s}"), parts("sarcasm ^^^/s"))
+        assertEquals(listOf("one two{32:one}{32:two}"), parts("^one ^^two"))
+        assertEquals(listOf("abc d{32:bc}"), parts("a^b^c d"))
+        assertEquals(listOf("two words end{32:two words}"), parts("^(^(two) words) end"))
+    }
+
+    @Test
+    fun convert_CaretsThatOpenNothing_AreKeptAsRedditKeepsThem() {
+        assertEquals(listOf("face _^ x{32:_^}"), parts("face ^_^ x"))
+        assertEquals(listOf("lone ^ x{32:^}"), parts("lone ^^^ x"))
+        assertEquals(listOf("^ x"), parts("^ x"))
+        assertEquals(listOf("^(unclosed two"), parts("^(unclosed two"))
+        assertEquals(listOf("^(two words) end{32:^(two}"), parts("^^(two words) end"))
+        assertEquals(listOf("a (b c) d{32:a (b}"), parts("^(a (b) c) d"))
     }
 
     // endregion

@@ -296,7 +296,7 @@ class RedditService(
         return if (MarkdownAnalyzer.hasNestedBlockquote(text)) {
             api.edit(comment.name, text, null)
         } else {
-            api.edit(comment.name, text, MarkdownRichTextConverter.convert(text))
+            api.edit(comment.name, text, MarkdownRichTextConverter.convertForEdit(text))
         }
     }
 

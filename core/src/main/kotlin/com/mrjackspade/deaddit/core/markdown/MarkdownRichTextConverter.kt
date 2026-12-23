@@ -49,12 +49,25 @@ object MarkdownRichTextConverter {
 
     private fun withChildren(type: String, children: MutableList<Element>) = Element(type).apply { this.children = children }
 
-    fun convert(markdown: String?): JsonObject {
+    /**
+     * The document for an edit. Reddit's edit endpoint turns richtext back into markdown without escaping
+     * parentheses in URLs, which would cut the link short, so they're escaped here.
+     */
+    fun convertForEdit(markdown: String?): JsonObject = toJson(elements(markdown).onEach(::escapeUrls))
+
+    private fun escapeUrls(element: Element) {
+        element.url = element.url?.replace("(", "\\(")?.replace(")", "\\)")
+        element.children?.forEach(::escapeUrls)
+    }
+
+    fun convert(markdown: String?): JsonObject = toJson(elements(markdown))
+
+    private fun elements(markdown: String?): List<Element> {
         val document = mutableListOf<Element>()
 
         if (markdown.isNullOrEmpty()) {
             document.add(withChildren(PARAGRAPH, mutableListOf(textElement(""))))
-            return toJson(document)
+            return document
         }
 
         // First extract fenced code blocks, which span across paragraph boundaries
@@ -69,7 +82,7 @@ object MarkdownRichTextConverter {
             }
         }
 
-        return toJson(document)
+        return document
     }
 
     private fun toJson(document: List<Element>): JsonObject =
@@ -285,13 +298,33 @@ object MarkdownRichTextConverter {
             result.setLength(0)
         }
 
-        while (i < markdown.length) {
-            // Bare URL: kept as written, so the markers it can contain (_ * ~ ^ `) aren't read as formatting
-            val urlEnd = bareUrlEnd(markdown, i)
+        // Text inside a marker: its links are links in the marker's formatting. The spaces beside a link
+        // aren't formatted: an edit goes through markdown, where "**bold **" isn't bold
+        fun appendLinked(inner: String, vararg codes: Int) {
+            val parts = linked(inner, codes)
 
-            if (urlEnd != -1) {
-                result.append(markdown, i, urlEnd)
-                i = urlEnd
+            for (part in parts) {
+                if (part.type == TEXT) {
+                    val text = part.text!!
+                    val formatted = if (parts.size > 1) text.trim() else text
+                    val start = result.length + if (parts.size > 1) text.length - text.trimStart().length else 0
+                    result.append(text)
+                    if (formatted.isNotEmpty()) codes.forEach { formats.add(FormatRun(it, start, formatted.length)) }
+                } else {
+                    flushText()
+                    elements.add(part)
+                }
+            }
+        }
+
+        while (i < markdown.length) {
+            // Links come first, so the markers a URL can contain (_ * ~ ^ `) aren't read as formatting
+            val link = linkAt(markdown, i)
+
+            if (link != null) {
+                flushText()
+                elements.add(link.element)
+                i = link.end
                 continue
             }
 
@@ -301,7 +334,7 @@ object MarkdownRichTextConverter {
 
                 if (end != -1) {
                     flushText()
-                    elements.add(withChildren(SPOILER, mutableListOf(textElement(markdown.substring(i + 2, end)))))
+                    elements.add(withChildren(SPOILER, linked(markdown.substring(i + 2, end))))
                     i = end + 2
                     continue
                 }
@@ -332,11 +365,7 @@ object MarkdownRichTextConverter {
                 val end = closingMarker(markdown, i, 3)
 
                 if (end != -1) {
-                    val inner = markdown.substring(i + 3, end)
-                    val start = result.length
-                    result.append(inner)
-                    formats.add(FormatRun(1, start, inner.length)) // bold
-                    formats.add(FormatRun(2, start, inner.length)) // italic
+                    appendLinked(markdown.substring(i + 3, end), 1, 2)
                     i = end + 3
                     continue
                 }
@@ -350,7 +379,7 @@ object MarkdownRichTextConverter {
                 val end = closingMarker(markdown, i, 2)
 
                 if (end != -1) {
-                    appendRun(markdown.substring(i + 2, end), 1)
+                    appendLinked(markdown.substring(i + 2, end), 1)
                     i = end + 2
                     continue
                 }
@@ -361,7 +390,7 @@ object MarkdownRichTextConverter {
                 val end = closingMarker(markdown, i, 1)
 
                 if (end != -1 && end > i + 1) {
-                    appendRun(markdown.substring(i + 1, end), 2)
+                    appendLinked(markdown.substring(i + 1, end), 2)
                     i = end + 1
                     continue
                 }
@@ -372,52 +401,20 @@ object MarkdownRichTextConverter {
                 val end = markdown.indexOf("~~", i + 2)
 
                 if (end != -1) {
-                    appendRun(markdown.substring(i + 2, end), 8)
+                    appendLinked(markdown.substring(i + 2, end), 8)
                     i = end + 2
                     continue
                 }
             }
 
-            // Superscript: ^(text) or ^word
+            // Superscript: ^(text) or ^word. Stacked carets (^^^word) are still one level
             if (markdown[i] == '^') {
-                if (i + 1 < markdown.length && markdown[i + 1] == '(') {
-                    val end = markdown.indexOf(')', i + 2)
+                val superscript = superscriptAt(markdown, i)
 
-                    if (end != -1) {
-                        appendRun(markdown.substring(i + 2, end), 32)
-                        i = end + 1
-                        continue
-                    }
-                } else if (i + 1 < markdown.length && !DotNetText.isWhiteSpace(markdown[i + 1])) {
-                    var end = i + 1
-
-                    while (end < markdown.length && !DotNetText.isWhiteSpace(markdown[end])) {
-                        end++
-                    }
-
-                    appendRun(markdown.substring(i + 1, end), 32)
-                    i = end
+                if (superscript != null) {
+                    appendLinked(superscript.first, 32)
+                    i = superscript.second
                     continue
-                }
-            }
-
-            // Link: [text](url)
-            if (markdown[i] == '[') {
-                val closeBracket = markdown.indexOf("](", i + 1)
-
-                if (closeBracket != -1) {
-                    val closeParen = markdown.indexOf(')', closeBracket + 2)
-
-                    if (closeParen != -1) {
-                        flushText()
-                        elements.add(Element(LINK).apply {
-                            this.text = markdown.substring(i + 1, closeBracket)
-                            url = markdown.substring(closeBracket + 2, closeParen)
-                        })
-
-                        i = closeParen + 1
-                        continue
-                    }
                 }
             }
 
@@ -431,18 +428,154 @@ object MarkdownRichTextConverter {
 
     private val urlPrefixes = listOf("https://", "http://", "ftp://", "www.")
 
+    /** The superscript opening at [open], as its text and where it ends; null when the caret is just a caret. */
+    private fun superscriptAt(markdown: String, open: Int): Pair<String, Int>? {
+        var start = open
+        while (start < markdown.length && markdown[start] == '^') start++
+
+        // Carets with nothing after them: as Reddit does, the last is the superscript of the others
+        if (start == markdown.length || DotNetText.isWhiteSpace(markdown[start])) {
+            return if (start - open > 1) "^" to start else null
+        }
+
+        if (markdown[start] != '(') {
+            var end = start
+            while (end < markdown.length && !DotNetText.isWhiteSpace(markdown[end])) end++
+            return withoutCarets(markdown.substring(start, end)) to end
+        }
+
+        // Stacked carets don't open a parenthesis: ^^(two words) raises only "^(two", as on Reddit
+        if (start - open > 1) {
+            var end = start
+            while (end < markdown.length && !DotNetText.isWhiteSpace(markdown[end])) end++
+            return markdown.substring(start - 1, end) to end
+        }
+
+        // Only a superscript's own parenthesis nests: ^(a (b) c) ends after b, as on Reddit
+        var depth = 1
+        var i = start + 1
+
+        while (i < markdown.length) {
+            if (markdown.startsWith("^(", i)) {
+                depth++
+                i++
+            } else if (markdown[i] == ')' && --depth == 0) {
+                return withoutCarets(markdown.substring(start + 1, i)) to i + 1
+            }
+            i++
+        }
+
+        return null
+    }
+
+    private val nestedSuperscript = Regex("""\^+\(([^()]*)\)""")
+    private val nestedCaret = Regex("""\^+(?=[^\s^])""")
+
+    /** Superscript text without the carets (and their parentheses) of superscripts inside it. */
+    private fun withoutCarets(text: String): String {
+        var result = text
+        while (nestedSuperscript.containsMatchIn(result)) result = nestedSuperscript.replace(result) { it.groupValues[1] }
+        return nestedCaret.replace(result, "")
+    }
+
+    private class Link(val element: Element, val end: Int)
+
+    /** [text] split into text and links, the links in the formatting of [codes]. */
+    private fun linked(text: String, codes: IntArray = intArrayOf()): MutableList<Element> {
+        val parts = mutableListOf<Element>()
+        var from = 0
+        var i = 0
+
+        while (i < text.length) {
+            val link = linkAt(text, i)
+
+            if (link == null) {
+                i++
+                continue
+            }
+
+            if (i > from) parts.add(textElement(text.substring(from, i)))
+            if (codes.isNotEmpty()) link.element.format = codes.map { listOf(it, 0, link.element.text!!.length) }
+            parts.add(link.element)
+            i = link.end
+            from = i
+        }
+
+        if (from < text.length) parts.add(textElement(text.substring(from)))
+        return parts
+    }
+
+    /** The link starting at [start]: `[text](url)`, a bare URL or `<url>`. Richtext has no links but link elements. */
+    private fun linkAt(markdown: String, start: Int): Link? {
+        fun link(text: String, url: String, end: Int) = Link(Element(LINK).apply { this.text = text; this.url = url }, end)
+
+        fun bareLink(from: Int, to: Int, end: Int): Link {
+            val url = unescape(markdown.substring(from, to))
+            return link(url, if (url.startsWith("www.", ignoreCase = true)) "http://$url" else url, end)
+        }
+
+        when (markdown[start]) {
+            '[' -> {
+                val closeBracket = markdown.indexOf("](", start + 1)
+                if (closeBracket == -1) return null
+                val closeParen = closingParenthesis(markdown, closeBracket + 2)
+                if (closeParen == -1) return null
+                return link(markdown.substring(start + 1, closeBracket), unescape(markdown.substring(closeBracket + 2, closeParen)), closeParen + 1)
+            }
+
+            '<' -> {
+                val end = bareUrlEnd(markdown, start + 1)
+                return if (end != -1 && end < markdown.length && markdown[end] == '>') bareLink(start + 1, end, end + 1) else null
+            }
+
+            else -> {
+                val end = bareUrlEnd(markdown, start)
+                return if (end != -1) bareLink(start, end, end) else null
+            }
+        }
+    }
+
+    /** Where the parenthesis opened just before [start] closes, past the pairs inside it (Mercury_(planet)), or -1. */
+    private fun closingParenthesis(markdown: String, start: Int): Int {
+        var depth = 1
+        var i = start
+
+        while (i < markdown.length) {
+            when (markdown[i]) {
+                '\\' -> i++
+                '(' -> depth++
+                ')' -> if (--depth == 0) return i
+            }
+            i++
+        }
+
+        return -1
+    }
+
+    private val escaped = Regex("""\\([!-/:-@\[-`{-~])""")
+
+    /** Markdown's backslash escapes (Foo\_bar) as the characters they stand for. */
+    private fun unescape(text: String) = escaped.replace(text) { it.groupValues[1] }
+
     /**
-     * Where the bare URL starting at [start] ends (the next whitespace), or -1 when none starts
-     * there. As in Reddit's markdown, a URL only starts at a word boundary.
+     * Where the bare URL starting at [start] ends, or -1 when none starts there. As in Reddit's
+     * markdown, a URL only starts at a word boundary, and ends before whitespace or an angle bracket,
+     * leaving out punctuation after it and a parenthesis it doesn't open.
      */
     private fun bareUrlEnd(markdown: String, start: Int): Int {
         if (start > 0 && markdown[start - 1].isLetterOrDigit()) return -1
         val prefix = urlPrefixes.firstOrNull { markdown.regionMatches(start, it, 0, it.length, ignoreCase = true) } ?: return -1
-        if (start + prefix.length >= markdown.length || DotNetText.isWhiteSpace(markdown[start + prefix.length])) return -1
 
         var end = start + prefix.length
-        while (end < markdown.length && !DotNetText.isWhiteSpace(markdown[end])) end++
-        return end
+        while (end < markdown.length && !DotNetText.isWhiteSpace(markdown[end]) && markdown[end] != '<' && markdown[end] != '>') end++
+
+        while (end > start + prefix.length) {
+            val last = markdown[end - 1]
+            val url = markdown.substring(start, end)
+            if (last in "?!.,:*_~'\"" || last == ')' && url.count { it == ')' } > url.count { it == '(' }) end-- else break
+        }
+
+        return if (end > start + prefix.length) end else -1
     }
 
     /**
