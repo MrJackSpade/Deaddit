@@ -14,6 +14,13 @@ object HtmlMarkdownConverter {
             e.name == "div" && e.attributes.any { it.name == "class" && it.value == "md" }
         } ?: document
 
+        return Conversion(HtmlWhitespace(root)).convert(root)
+    }
+}
+
+/** One document's conversion; [whitespace] has its text. */
+private class Conversion(private val whitespace: HtmlWhitespace) {
+    fun convert(root: HapElement): String {
         val sb = StringBuilder()
         processChildren(root, sb)
 
@@ -67,18 +74,7 @@ object HtmlMarkdownConverter {
 
     private fun processNode(node: HapNode, sb: StringBuilder) {
         when (node) {
-            is HapText -> {
-                val text = DotNetText.htmlDecode(node.raw)!!
-
-                // Skip whitespace-only text nodes between block elements
-                // (insignificant HTML formatting whitespace from Reddit's body_html)
-                if (DotNetText.isNullOrWhiteSpace(text) && isBlockContainer(node.parent)) {
-                    return
-                }
-
-                sb.append(text)
-            }
-
+            is HapText -> sb.append(whitespace.text(node))
             is HapElement -> processElement(node, sb)
             is HapComment -> {}
         }
@@ -336,16 +332,5 @@ object HtmlMarkdownConverter {
         val sb = StringBuilder()
         processChildren(node, sb)
         return sb.toString()
-    }
-
-    private fun isBlockContainer(node: HapElement?): Boolean {
-        if (node == null) {
-            return false
-        }
-
-        return when (node.name) {
-            "div", "blockquote", "ul", "ol", "li", "table", "thead", "tbody", "tr" -> true
-            else -> false
-        }
     }
 }

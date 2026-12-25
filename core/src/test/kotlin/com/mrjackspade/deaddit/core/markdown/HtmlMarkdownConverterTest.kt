@@ -186,6 +186,51 @@ class HtmlMarkdownConverterTest {
 
     // endregion
 
+    // region Source whitespace (www indents its markup)
+
+    @Test
+    fun convert_WwwCreatedComment_LeavesOutTheIndentation() {
+        val html =
+            "\n        <div id=\"t1_19ukdotfnk5q8-post-rtjson-content\" class=\"py-0\" dir=\"auto\">\n" +
+                "      <p>\n      <strong>Rich</strong> nested\n    </p>\n    </div>\n  "
+        assertEquals("**Rich** nested", HtmlMarkdownConverter.convert(html))
+    }
+
+    @Test
+    fun convert_WwwParagraphs_LeavesOutTheIndentation() {
+        val html =
+            "\n<div dir=\"auto\">\n<p>\n      Hello.\n    </p><p>\n" +
+                "<a href=\"https://example.com\">https://example.com</a>\n</p><p>\n      Exactly, <em>still</em> annoying.\n    </p>\n</div>\n"
+        assertEquals("Hello.\n\nhttps://example.com\n\nExactly, *still* annoying.", HtmlMarkdownConverter.convert(html))
+    }
+
+    @Test
+    fun convert_IndentedListAndQuote_LeavesOutTheIndentation() {
+        val html =
+            "<ul>\n  <li>\n    <p>\n      one\n    </p>\n  </li>\n  <li>\n    two\n  </li>\n</ul>\n" +
+                "<blockquote>\n  <p>\n    quoted\n  </p>\n</blockquote>"
+        assertEquals("- one\n- two\n\n> quoted", HtmlMarkdownConverter.convert(html))
+    }
+
+    @Test
+    fun convert_WhitespaceBetweenInlineElements_IsOneSpace() {
+        val html = "<p>\n  a <strong>b</strong>\n  <em>c</em> <a href=\"https://example.com\">d</a><br>\n  e\n</p>"
+        assertEquals("a **b** *c* [d](https://example.com)\ne", HtmlMarkdownConverter.convert(html))
+    }
+
+    @Test
+    fun convert_Code_KeepsItsWhitespace() {
+        val html = "<p>\n  run <code>a  b</code>\n</p>\n<pre><code>if x:\n    y\n\n    z</code></pre>"
+        assertEquals("run `a  b`\n\n```\nif x:\n    y\n\n    z\n```", HtmlMarkdownConverter.convert(html))
+    }
+
+    @Test
+    fun convert_NonBreakingSpaces_AreKept() {
+        assertEquals("a\u00A0\u00A0b", HtmlMarkdownConverter.convert("<p>\n  a&nbsp;&nbsp;b\n</p>"))
+    }
+
+    // endregion
+
     // region Tables
 
     @Test
