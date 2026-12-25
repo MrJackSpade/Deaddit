@@ -98,6 +98,17 @@ class HtmlMarkdownConverterTest {
     }
 
     @Test
+    fun convert_LinkWithAmpersands_KeepsItsUrl() {
+        val html = "<p><a href=\"https://example.com/?a=1&amp;b=2\">click here</a></p>"
+        val markdown = HtmlMarkdownConverter.convertForEdit(html)
+        assertEquals("[click here](https://example.com/?a=1&b=2)", markdown)
+        assertEquals(
+            """{"document":[{"e":"par","c":[{"e":"link","t":"click here","u":"https://example.com/?a=1&b=2"}]}]}""",
+            MarkdownRichTextConverter.convertForEdit(markdown).toString(),
+        )
+    }
+
+    @Test
     fun convert_BareUrl_ReturnsUrlWithoutBrackets() {
         val html = "<div class=\"md\"><p><a href=\"https://example.com\">https://example.com</a></p></div>"
         assertEquals("https://example.com", HtmlMarkdownConverter.convert(html))

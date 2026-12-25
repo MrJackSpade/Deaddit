@@ -136,15 +136,15 @@ private class Conversion(private val whitespace: HtmlWhitespace, private val for
             }
 
             "a" -> {
-                val href = node.attribute("href")
+                val href = DotNetText.htmlDecode(node.attribute("href"))
                 val linkText = getInnerText(node)
-                val ownImage = href?.let { imageKey(DotNetText.htmlDecode(it)!!) }?.takeIf { it in media }
+                val ownImage = href?.let(::imageKey)?.takeIf { it in media }
 
                 if (ownImage != null) {
                     sb.append(image(ownImage))
                 } else if (href != null) {
                     // Bare URL (link text matches href)
-                    if (linkText == href || linkText == DotNetText.htmlDecode(href)) {
+                    if (linkText == href) {
                         sb.append(linkText)
                     } else {
                         sb.append('[')
