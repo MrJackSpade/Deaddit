@@ -104,7 +104,11 @@ class ReplyPage(
 
     private var text by mutableStateOf(
         TextFieldValue(
-            if (toEdit == null) "" else if (!toEdit.bodyHtml.isNullOrEmpty()) HtmlMarkdownConverter.convert(toEdit.bodyHtml) else toEdit.body,
+            when {
+                toEdit == null -> ""
+                !toEdit.bodyHtml.isNullOrEmpty() -> HtmlMarkdownConverter.convertForEdit(toEdit.bodyHtml, toEdit.mediaMetadata?.keys.orEmpty())
+                else -> toEdit.body
+            },
         ),
     )
 

@@ -231,6 +231,52 @@ class HtmlMarkdownConverterTest {
 
     // endregion
 
+    // region www's spoilers and images
+
+    @Test
+    fun convert_WwwSpoiler_ReturnsSpoilerMarkdown() {
+        val html = "<p>\n      It ends, <shreddit-spoiler>Cirno wins</shreddit-spoiler>, sadly.\n    </p>"
+        assertEquals("It ends, >!Cirno wins!<, sadly.", HtmlMarkdownConverter.convert(html))
+        assertEquals("It ends, >!Cirno wins!<, sadly.", HtmlMarkdownConverter.convertForEdit(html))
+    }
+
+    @Test
+    fun convertForEdit_WwwImage_IsItsMediaKey() {
+        val html =
+            "<div dir=\"auto\">\n      <p>\n      Look:\n    </p> <figure class=\"rte-media\">\n        " +
+                "<a href=\"https://preview.redd.it/my-courtyard-is-finally-finished-v0-u827lp70oj9i1.png?width=1170&amp;format=png\" class=\"w-fit\">\n" +
+                "          <img src=\"x\" alt=\"Comment Image\">\n        </a>\n      </figure><p>\n      Nice\n    </p>\n    </div>"
+        assertEquals("Look:\n\n![image](u827lp70oj9i1)\n\nNice", HtmlMarkdownConverter.convertForEdit(html))
+    }
+
+    @Test
+    fun convertForEdit_ImageNamedByItsKeyAlone_IsItsMediaKey() {
+        val html = "<figure><a href=\"https://preview.redd.it/u827lp70oj9i1.png?width=1170\"><img src=\"x\"></a></figure>"
+        assertEquals("![image](u827lp70oj9i1)", HtmlMarkdownConverter.convertForEdit(html))
+    }
+
+    @Test
+    fun convertForEdit_ImageStillProcessing_IsItsMediaKey() {
+        val html = "<p>\n      Look:\n    </p> <p><em>Processing img 6pddisovhc9i1...</em></p>"
+        assertEquals("Look:\n\n![image](6pddisovhc9i1)", HtmlMarkdownConverter.convertForEdit(html))
+    }
+
+    @Test
+    fun convertForEdit_ImageInRedditsHtml_IsItsMediaKeyOnlyWhenItsTheComments() {
+        val url = "https://preview.redd.it/uh5hl5az0r9i1.png?width=400&amp;format=png"
+        val html = "<div class=\"md\"><p>before</p>\n\n<p><a href=\"$url\">$url</a></p>\n\n<p>after</p>\n</div>"
+        assertEquals("before\n\n![image](uh5hl5az0r9i1)\n\nafter", HtmlMarkdownConverter.convertForEdit(html, setOf("uh5hl5az0r9i1")))
+        assertEquals("before\n\nhttps://preview.redd.it/uh5hl5az0r9i1.png?width=400&format=png\n\nafter", HtmlMarkdownConverter.convertForEdit(html))
+    }
+
+    @Test
+    fun convertForEdit_GiphyGif_IsItsLink() {
+        val html = "<figure class=\"rte-media\"> <div> <a href=\"https://external-preview.redd.it/IbCw6j2n.gif?auto=webp&amp;s=5d68\"><div> </div></a> </div> </figure>"
+        assertEquals("https://external-preview.redd.it/IbCw6j2n.gif?auto=webp&s=5d68", HtmlMarkdownConverter.convertForEdit(html))
+    }
+
+    // endregion
+
     // region Tables
 
     @Test

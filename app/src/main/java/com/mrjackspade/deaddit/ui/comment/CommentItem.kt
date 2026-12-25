@@ -81,7 +81,7 @@ class CommentModel(comment: Comment) {
 
     /** Replaces the body with an edited version. */
     fun edited(updated: Comment) {
-        comment = comment.copy(body = updated.body, bodyHtml = updated.bodyHtml, translated = false, original = null)
+        comment = comment.copy(body = updated.body, bodyHtml = updated.bodyHtml, mediaMetadata = updated.mediaMetadata, translated = false, original = null)
         showingOriginal = false
         blocks = parse(comment)
     }

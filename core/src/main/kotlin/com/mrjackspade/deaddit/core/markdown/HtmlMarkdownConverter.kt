@@ -2,7 +2,16 @@ package com.mrjackspade.deaddit.core.markdown
 
 /** Converts Reddit body_html to markdown text suitable for editing. */
 object HtmlMarkdownConverter {
-    fun convert(html: String?): String {
+    fun convert(html: String?): String = convert(html, forEdit = false, emptySet())
+
+    /**
+     * The markdown for the edit box: images as `![image](key)`, which MarkdownRichTextConverter sends
+     * back as the same image. [media] is the keys of the comment's media_metadata, which tell its
+     * images from links in Reddit's body_html, where both are links (www has images as figures).
+     */
+    fun convertForEdit(html: String?, media: Set<String> = emptySet()): String = convert(html, forEdit = true, media)
+
+    private fun convert(html: String?, forEdit: Boolean, media: Set<String>): String {
         if (html.isNullOrEmpty()) {
             return ""
         }
@@ -14,12 +23,12 @@ object HtmlMarkdownConverter {
             e.name == "div" && e.attributes.any { it.name == "class" && it.value == "md" }
         } ?: document
 
-        return Conversion(HtmlWhitespace(root)).convert(root)
+        return Conversion(HtmlWhitespace(root), forEdit, media).convert(root)
     }
 }
 
-/** One document's conversion; [whitespace] has its text. */
-private class Conversion(private val whitespace: HtmlWhitespace) {
+/** One document's conversion; [whitespace] has its text, and [forEdit] writes images as their media keys. */
+private class Conversion(private val whitespace: HtmlWhitespace, private val forEdit: Boolean, private val media: Set<String>) {
     fun convert(root: HapElement): String {
         val sb = StringBuilder()
         processChildren(root, sb)
@@ -100,10 +109,19 @@ private class Conversion(private val whitespace: HtmlWhitespace) {
             }
 
             "em", "i" -> {
-                sb.append('*')
-                processChildren(node, sb)
-                sb.append('*')
+                // An image Reddit was still processing when the comment was rendered
+                val processing = if (forEdit) PROCESSING_IMAGE.matchEntire(getInnerText(node)) else null
+
+                if (processing != null) {
+                    sb.append(image(processing.groupValues[1]))
+                } else {
+                    sb.append('*')
+                    processChildren(node, sb)
+                    sb.append('*')
+                }
             }
+
+            "figure" -> if (forEdit) processFigure(node, sb) else processChildren(node, sb)
 
             "del", "s" -> {
                 sb.append("~~")
@@ -120,8 +138,11 @@ private class Conversion(private val whitespace: HtmlWhitespace) {
             "a" -> {
                 val href = node.attribute("href")
                 val linkText = getInnerText(node)
+                val ownImage = href?.let { imageKey(DotNetText.htmlDecode(it)!!) }?.takeIf { it in media }
 
-                if (href != null) {
+                if (ownImage != null) {
+                    sb.append(image(ownImage))
+                } else if (href != null) {
                     // Bare URL (link text matches href)
                     if (linkText == href || linkText == DotNetText.htmlDecode(href)) {
                         sb.append(linkText)
@@ -229,6 +250,13 @@ private class Conversion(private val whitespace: HtmlWhitespace) {
                 }
             }
 
+            // www's spoilers
+            "shreddit-spoiler" -> {
+                sb.append(">!")
+                processChildren(node, sb)
+                sb.append("!<")
+            }
+
             "div" -> processChildren(node, sb)
 
             "hr" -> {
@@ -266,6 +294,27 @@ private class Conversion(private val whitespace: HtmlWhitespace) {
             else -> processChildren(node, sb)
         }
     }
+
+    /**
+     * www's image: a link to the full image, whose file name ends in its media key. A GIF from Giphy
+     * is there without its ID, so it stays the link it is.
+     */
+    private fun processFigure(node: HapElement, sb: StringBuilder) {
+        val href = node.descendantElements().firstOrNull { it.name == "a" && it.attribute("href") != null }?.attribute("href")
+            ?: throw IllegalArgumentException("A <figure> without a link")
+        val url = DotNetText.htmlDecode(href)!!
+
+        if (sb.isNotEmpty() && !endsWithNewline(sb)) {
+            sb.append("\n\n")
+        }
+
+        sb.append(imageKey(url)?.let(::image) ?: url)
+        sb.append("\n\n")
+    }
+
+    private fun image(key: String) = "![image]($key)"
+
+    private fun imageKey(url: String): String? = REDDIT_IMAGE.find(url)?.groupValues?.get(1)
 
     private fun processTable(tableNode: HapElement, sb: StringBuilder) {
         val rows = mutableListOf<List<String>>()
@@ -332,5 +381,12 @@ private class Conversion(private val whitespace: HtmlWhitespace) {
         val sb = StringBuilder()
         processChildren(node, sb)
         return sb.toString()
+    }
+
+    private companion object {
+        /** `https://preview.redd.it/<title>-v0-<key>.jpeg?...`, or the key alone. */
+        val REDDIT_IMAGE = Regex("""^https://(?:preview|i)\.redd\.it/(?:[^/?]*-)?([A-Za-z0-9]+)\.\w+(?:\?|$)""")
+
+        val PROCESSING_IMAGE = Regex("""Processing img ([A-Za-z0-9]+)\.\.\.""")
     }
 }
